@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Delayed stream audio</title>
+<style>
+  body { font-family: sans-serif; max-width: 640px; margin: 2em auto; padding: 0 1em; }
+  input, select, button { font-size: 1em; padding: .4em; margin: .15em 0; }
+  #status { margin: .8em 0; color: #555; }
+</style>
+
+<div>
+  <select id="fav"><option value="">Favorites…</option></select>
+  <input id="chan" placeholder="channel name" autocomplete="off">
+  <button id="start">Start</button>
+  <button id="stop">Stop</button>
+</div>
+<div>
+  <button id="addfav">Add to favorites</button>
+  <button id="delfav">Remove from favorites</button>
+</div>
+<div id="status"></div>
+<audio id="a" controls style="width:100%"></audio>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  let hls = null;
+  let wasRunning = false;
+
+  async function api(path, body) {
+    const opts = body ? {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    } : {};
+    return (await fetch(path, opts)).json();
+  }
+
+  const setStatus = t => { $('status').textContent = t; };
+
+  function attach() {
+    if (hls) hls.destroy();
+    if (Hls.isSupported()) {
+      hls = new Hls();
+      hls.loadSource('index.m3u8');
+      hls.attachMedia($('a'));
+    } else {
+      $('a').src = 'index.m3u8';
+    }
+  }
+
+  function fillFavs(favs) {
+    const sel = $('fav');
+    sel.length = 1;
+    favs.forEach(f => sel.add(new Option(f, f)));
+  }
+
+  $('fav').onchange = () => { if ($('fav').value) $('chan').value = $('fav').value; };
+
+  $('start').onclick = async () => {
+    const channel = $('chan').value.trim().toLowerCase();
+    if (!channel) return;
+    setStatus('Starting ' + channel + '…');
+    const r = await api('/api/start', {channel});
+    if (r.ok) {
+      wasRunning = true;
+      setStatus('Capturing ' + channel);
+      attach();
+    } else {
+      setStatus(r.error);
+    }
+  };
+
+  $('stop').onclick = async () => {
+    await api('/api/stop', {});
+    wasRunning = false;
+    setStatus('Stopped (the recording stays playable until the next start)');
+  };
+
+  $('addfav').onclick = async () => {
+    const channel = $('chan').value.trim();
+    if (channel) fillFavs(await api('/api/favorites', {action: 'add', channel}));
+  };
+
+  $('delfav').onclick = async () => {
+    const channel = $('chan').value.trim();
+    if (channel) fillFavs(await api('/api/favorites', {action: 'remove', channel}));
+  };
+
+  async function refresh() {
+    const s = await api('/api/status');
+    if (s.running) setStatus('Capturing ' + s.channel);
+    else if (wasRunning) setStatus('Capture ended (stream offline or stopped)');
+    wasRunning = s.running;
+  }
+
+  (async () => {
+    fillFavs(await api('/api/favorites'));
+    const s = await api('/api/status');
+    if (s.running) {
+      $('chan').value = s.channel;
+      wasRunning = true;
+      setStatus('Capturing ' + s.channel);
+      attach();
+    }
+    setInterval(refresh, 10000);
+  })();
+</script>
