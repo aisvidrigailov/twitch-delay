@@ -38,6 +38,12 @@
 
   const setStatus = t => { $('status').textContent = t; };
 
+  function detach() {
+    if (hls) { hls.destroy(); hls = null; }
+    $('a').removeAttribute('src');
+    $('a').load();
+  }
+
   function attach() {
     if (hls) hls.destroy();
     if (Hls.isSupported()) {
@@ -74,7 +80,8 @@
   $('stop').onclick = async () => {
     await api('/api/stop', {});
     wasRunning = false;
-    setStatus('Stopped (the recording stays playable until the next start)');
+    detach();
+    setStatus('Stopped, recording deleted');
   };
 
   $('addfav').onclick = async () => {
@@ -90,7 +97,7 @@
   async function refresh() {
     const s = await api('/api/status');
     if (s.running) setStatus('Capturing ' + s.channel);
-    else if (wasRunning) setStatus('Capture ended (stream offline or stopped)');
+    else if (wasRunning) setStatus('Capture ended (stream offline or time limit reached)');
     wasRunning = s.running;
   }
 

@@ -13,10 +13,11 @@ DATA = Path(os.environ.get("DATA_DIR", APP / "data"))
 LIVE = DATA / "live"
 FAVS = DATA / "favorites.json"
 PORT = 8002
+MAX_HOURS = float(os.environ.get("MAX_HOURS", "6"))
 NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,25}$")
 
 lock = threading.Lock()
-state = {"channel": None, "procs": []}
+state = {"channel": None, "procs": [], "started": 0.0}
 
 
 def running():
@@ -36,12 +37,16 @@ def stop():
     state["channel"] = None
 
 
-def start(channel):
-    stop()
-    LIVE.mkdir(parents=True, exist_ok=True)
+def wipe():
     for f in LIVE.glob("seg_*.ts"):
         f.unlink()
     (LIVE / "index.m3u8").unlink(missing_ok=True)
+
+
+def start(channel):
+    stop()
+    LIVE.mkdir(parents=True, exist_ok=True)
+    wipe()
 
     sl = subprocess.Popen(
         ["streamlink", "-O", f"twitch.tv/{channel}", "audio_only"],
@@ -56,6 +61,7 @@ def start(channel):
     sl.stdout.close()
     state["procs"] = [sl, ff]
     state["channel"] = channel
+    state["started"] = time.time()
 
     for _ in range(40):  # wait up to 20 s for the first segment
         if (LIVE / "index.m3u8").exists():
@@ -65,6 +71,16 @@ def start(channel):
         time.sleep(0.5)
     stop()
     return False
+
+
+def watchdog():
+    # Safety net: stop and delete everything after MAX_HOURS of capture.
+    while True:
+        time.sleep(30)
+        with lock:
+            if running() and time.time() - state["started"] > MAX_HOURS * 3600:
+                stop()
+                wipe()
 
 
 def load_favs():
@@ -124,6 +140,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/api/stop":
             with lock:
                 stop()
+                wipe()
             return self.reply({"ok": True})
 
         if self.path in ("/api/start", "/api/favorites") and not NAME_RE.match(channel):
@@ -152,6 +169,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     LIVE.mkdir(parents=True, exist_ok=True)
+    threading.Thread(target=watchdog, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     try:
         server.serve_forever()
