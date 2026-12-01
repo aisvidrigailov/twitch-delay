@@ -12,7 +12,7 @@ APP = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("DATA_DIR", APP / "data"))
 LIVE = DATA / "live"
 FAVS = DATA / "favorites.json"
-PORT = 9999
+PORT = 8002
 NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,25}$")
 
 lock = threading.Lock()
