@@ -64,6 +64,9 @@
   .dot.busy { background: var(--busy); }
   .dot.err { background: var(--err); }
   @keyframes pulse { 50% { opacity: .35; } }
+  .tune { display: flex; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
+  .tune button { min-width: 5rem; }
+  #delay { color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
   audio { width: 100%; }
 </style>
 </head>
@@ -84,11 +87,19 @@
   </div>
 
   <div id="status" aria-live="polite"><span id="dot" class="dot"></span><span id="msg">Idle</span></div>
+
+  <div class="tune">
+    <button id="back" title="More delay">« 5s</button>
+    <span id="delay">Delay –</span>
+    <button id="fwd" title="Less delay">5s »</button>
+  </div>
+
   <audio id="a" controls></audio>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
 <script>
+  const STEP = 5; // seconds per click
   const $ = id => document.getElementById(id);
   let hls = null;
   let wasRunning = false;
@@ -145,6 +156,29 @@
     }
   }
 
+  // Delay = distance between the playback position and the end of the recording.
+  function fmt(s) {
+    s = Math.round(s);
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function updateDelay() {
+    const a = $('a'), r = a.seekable;
+    if (!r.length) { $('delay').textContent = 'Delay –'; return; }
+    $('delay').textContent = 'Delay ' + fmt(Math.max(0, r.end(r.length - 1) - a.currentTime));
+  }
+
+  function nudge(seconds) {
+    const a = $('a'), r = a.seekable;
+    if (!r.length) return;
+    const lo = r.start(0), hi = r.end(r.length - 1) - 1;
+    a.currentTime = Math.max(lo, Math.min(hi, a.currentTime + seconds));
+    updateDelay();
+  }
+
+  $('back').onclick = () => nudge(-STEP);
+  $('fwd').onclick = () => nudge(STEP);
+
   $('chan').addEventListener('input', renderFavs);
   $('chan').addEventListener('keydown', e => { if (e.key === 'Enter') $('start').click(); });
 
@@ -174,6 +208,7 @@
     wasRunning = false;
     detach();
     setStatus('', 'Stopped, recording deleted');
+    updateDelay();
   };
 
   async function refresh() {
@@ -194,6 +229,7 @@
     }
     renderFavs();
     setInterval(refresh, 10000);
+    setInterval(updateDelay, 1000);
   })();
 </script>
 </body>
